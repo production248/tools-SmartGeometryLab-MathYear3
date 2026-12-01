@@ -327,7 +327,62 @@ function beep(kind = "tap") {
   });
 }
 
+let operationGuide;
+let configuredGuideActivity;
+
+const guideLanguage = () => state.lang === "ms" ? "bm" : state.lang;
+
+const operationGuideTargets = {
+  prismLab: ["#prismSides", "#prismSolid3d", "#prismDepth"],
+  symmetryLab: ["#controlArea .choice-row", "#symmetryCanvas, .symmetry-board", "#visualStage .symmetry-axis-label"],
+  patternLab: ["#controlArea .choice-row", "#patternRepeats", "#visualStage .metric-row"]
+};
+
+function getActivityGuideSteps(activity) {
+  return (operationGuideTargets[activity] || []).map((target, index) => {
+    const id = `${activity}-${index + 1}`;
+    return {
+      id,
+      target,
+      content: Object.fromEntries(["ms", "zh", "en"].map(lang => [
+        lang === "ms" ? "bm" : lang,
+        { title: ACTIVITIES[activity].label[lang], body: GUIDES[activity][index][lang] }
+      ])),
+      narration: Object.fromEntries(["bm", "zh", "en"].map(lang => [
+        lang,
+        new URL(`assets/operation-guide/voices/${lang}/contextual/${id}.mp3`, document.baseURI).href
+      ]))
+    };
+  });
+}
+
+function refreshOperationGuideSteps() {
+  if (!operationGuide || configuredGuideActivity === state.activity) return;
+  operationGuide.close("activity-changed");
+  operationGuide.configure({ steps: getActivityGuideSteps(state.activity) });
+  configuredGuideActivity = state.activity;
+}
+
+async function initOperationGuide() {
+  try {
+    await import("./shared-components-loader.js");
+    const sharedGuide = await window.EdCloudOperationGuideReady;
+    if (!sharedGuide?.mount) return;
+    operationGuide = sharedGuide.mount({
+      guideId: "math-y3-smart-geometry-lab",
+      language: guideLanguage(),
+      soundEnabled: state.sound,
+      dockOffset: { right: 16, bottom: 20, mobileRight: 10, mobileBottom: 20 },
+      steps: getActivityGuideSteps(state.activity)
+    });
+    configuredGuideActivity = state.activity;
+  } catch (error) {
+    console.warn("Shared components failed to initialize.", error);
+  }
+}
+
 function applyStaticLanguage() {
+  operationGuide?.setLanguage(guideLanguage());
   document.documentElement.lang = state.lang === "zh" ? "zh-Hans" : state.lang;
   document.querySelectorAll("[data-i18n]").forEach(node => {
     if (I18N[node.dataset.i18n]) node.textContent = tr(node.dataset.i18n);
@@ -534,6 +589,7 @@ function renderTool() {
     circleLab: renderCircleLab
   };
   renderers[state.activity]();
+  refreshOperationGuideSteps();
 }
 
 function shapeSvg(shape, rotation, property = 0) {
@@ -1327,6 +1383,23 @@ function bindSymmetryStampDrag() {
   }));
 }
 
+function showSymmetryRevealCelebration() {
+  window.EdCloudCorrectCelebration?.show({
+    animation: "random",
+    language: guideLanguage(),
+    title: loc(ml("Pasangan cermin muncul!", "镜像配对出现了！", "A mirror pair appeared!")),
+    message: loc(ml("Kedua-duanya sama jarak dari paksi simetri.", "两者到对称轴的距离相等。", "Both are the same distance from the axis of symmetry.")),
+    reviewText: loc(ml("Lihat semula", "再看一次", "Look again")),
+    nextText: loc(ml("Bina lagi", "再建一个", "Build again")),
+    soundEnabled: state.sound,
+    onReview: () => document.querySelector("#clearSymmetry")?.focus({ preventScroll: true }),
+    onNext: () => {
+      document.querySelector("#clearSymmetry")?.click();
+      document.querySelector("#clearSymmetry")?.focus({ preventScroll: true });
+    }
+  });
+}
+
 function renderSymmetryLab() {
   const t = state.tool;
   if (!t.mode) t.mode = "stamps";
@@ -1356,6 +1429,7 @@ function renderSymmetryLab() {
     const key = button.dataset.cell;
     t.cells = filled.has(key) ? t.cells.filter(item => item !== key) : t.cells.concat(key);
     renderTool();
+    if (filled.size === 0) showSymmetryRevealCelebration();
   }));
   else {
     const board = document.querySelector("#symmetryCanvas");
@@ -1367,6 +1441,7 @@ function renderSymmetryLab() {
       if (x >= 300) return;
       t.stamps.push({ id: Date.now(), type: t.stamp || "star", x: clamp(x, 28, 272), y: clamp(y, 28, 292) });
       renderTool();
+      if (t.stamps.length === 1) showSymmetryRevealCelebration();
     });
     bindSymmetryStampDrag();
   }
@@ -2047,6 +2122,7 @@ document.querySelectorAll("[data-lang]").forEach(button => button.addEventListen
 
 els.sound.addEventListener("click", () => {
   state.sound = !state.sound;
+  operationGuide?.setSoundEnabled(state.sound);
   els.sound.setAttribute("aria-pressed", String(state.sound));
   els.sound.querySelector("span:first-child").textContent = state.sound ? "🔊" : "🔇";
   applyStaticLanguage();
@@ -2093,3 +2169,4 @@ if (configuredGrade) document.body.classList.add("fixed-grade");
 applyStaticLanguage();
 refreshNavigation();
 renderTool();
+void initOperationGuide();
