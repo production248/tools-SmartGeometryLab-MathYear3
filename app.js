@@ -81,7 +81,18 @@ const ACTIVITIES = {
   symmetryLab: {
     label: ml("Cermin simetri", "对称镜", "Symmetry mirror"),
     scope: ml("Tahun 3 · Paksi simetri", "三年级 · 对称轴", "Year 3 · Axis of symmetry"),
-    tip: ml("Lukis pada sebelah kiri. Sebelah kanan mencerminkan corak serta-merta.", "在左边绘图，右边会即时形成镜像。", "Draw on the left; the right mirrors your pattern instantly.")
+    tip: {
+      stamps: ml(
+        "Pilih satu bentuk. Sentuh atau klik bahagian kiri papan untuk meletakkan bentuk itu.",
+        "选一个图形。轻触或点击画板左半边，把图形放上去。",
+        "Choose a shape. Tap or click the left half of the board to place it."
+      ),
+      grid: ml(
+        "Sentuh atau klik satu petak di sebelah kiri. Cari petak pasangannya di sebelah kanan.",
+        "轻触或点击左边的一个格子。找一找右边对应的格子。",
+        "Tap or click a cell on the left. Look for the matching cell on the right."
+      )
+    }
   },
   patternLab: {
     label: ml("Pembina corak", "图形规律建构器", "Pattern builder"),
@@ -162,11 +173,13 @@ const GUIDES = {
   prismLab: [
     ml("Ubah bilangan sisi tapak.", "改变底面的边数。", "Change the base sides."),
     ml("Seret model 3D untuk melihat depan, belakang, atas dan bawah.", "直接拖动 3D 模型，查看前、后、上、下各面。", "Drag the 3D model to inspect its front, back, top and bottom."),
-    ml("Ubah kedalaman dan lihat dua tapak kekal sama.", "改变棱柱深度，观察两个底面始终相同。", "Change the depth and observe that both bases stay identical.")
+    ml("Ubah kedalaman dan lihat dua tapak kekal sama.", "改变棱柱深度，观察两个底面始终相同。", "Change the depth and observe that both bases stay identical."),
+    ml("Pilih Permukaan untuk melihat muka rata, Tepi untuk melihat garis tempat dua muka bertemu, atau Bucu untuk melihat titik pertemuan tepi.", "选择“面”查看平面，选择“棱”查看两个面相交的线段，或选择“顶点”查看棱相交的点。", "Select Faces to see the flat surfaces, Edges to see where two faces meet, or Vertices to see the points where edges meet.")
   ],
   symmetryLab: [
     ml("Pilih bentuk boleh seret atau mod petak.", "选择可拖动图形或方格模式。", "Choose draggable shapes or grid mode."),
-    ml("Letak dan seret objek di sebelah kiri.", "在左边放置并拖动图形。", "Place and drag objects on the left."),
+    ml("Pilih bulatan, segi tiga, bintang atau bentuk hati.", "选择圆形、三角形、星形或心形。", "Choose a circle, triangle, star, or heart."),
+    ml("Ketik atau klik di sebelah kiri untuk meletakkan bentuk. Seret bentuk itu dan lihat imej cerminnya bergerak di sebelah kanan.", "点击或轻触左边放置图形。拖动图形，观察右边的镜像随它移动。", "Tap or click on the left to place your shape. Drag it and watch its mirror image move on the right."),
     ml("Perhatikan imej di kanan kekal sama jarak dari paksi.", "观察右边镜像始终与对称轴等距。", "Watch the mirror stay the same distance from the axis.")
   ],
   patternLab: [
@@ -235,10 +248,10 @@ const SHAPES = [
 ];
 
 const PATTERN_TOKENS = [
-  { id: "circle", icon: "●", color: "#ffd778" },
-  { id: "triangle", icon: "▲", color: "#73c7b5" },
-  { id: "square", icon: "■", color: "#ab96e5" },
-  { id: "star", icon: "★", color: "#ff9f8f" }
+  { id: "circle", icon: "●", color: "#ffd778", addLabel: ml("Tambah bulatan", "添加圆形", "Add circle") },
+  { id: "triangle", icon: "▲", color: "#73c7b5", addLabel: ml("Tambah segi tiga", "添加三角形", "Add triangle") },
+  { id: "square", icon: "■", color: "#ab96e5", addLabel: ml("Tambah segi empat sama", "添加正方形", "Add square") },
+  { id: "star", icon: "★", color: "#ff9f8f", addLabel: ml("Tambah bintang", "添加星形", "Add star") }
 ];
 
 const SYMMETRY_STAMPS = [
@@ -328,25 +341,55 @@ function beep(kind = "tap") {
 }
 
 let operationGuide;
-let configuredGuideActivity;
+let configuredGuideKey;
 
 const guideLanguage = () => state.lang === "ms" ? "bm" : state.lang;
 
+const symmetryGridGuideCopy = ml(
+  "Ketik atau klik satu petak di sebelah kiri untuk melihat petak cerminnya di sebelah kanan.",
+  "点击或轻触左边的一个格子，观察右边出现的镜像格子。",
+  "Tap or click a cell on the left to see its mirror cell on the right."
+);
+const isSymmetryGridGuide = () => state.activity === "symmetryLab" && state.tool.mode === "grid";
+const operationGuideKey = () => isSymmetryGridGuide() ? "symmetryLab-grid" : state.activity;
+
+function getGuideInstructions(activity) {
+  const steps = GUIDES[activity] || [];
+  return activity === "symmetryLab" && isSymmetryGridGuide()
+    ? [steps[0], symmetryGridGuideCopy, steps[3]]
+    : steps;
+}
+
 const operationGuideTargets = {
-  prismLab: ["#prismSides", "#prismSolid3d", "#prismDepth"],
-  symmetryLab: ["#controlArea .choice-row", "#symmetryCanvas, .symmetry-board", "#visualStage .symmetry-axis-label"],
+  prismLab: ["#prismSides", "#prismSolid3d", "#prismDepth", "#visualStage .feature-metric-row"],
   patternLab: ["#controlArea .choice-row", "#patternRepeats", "#visualStage .metric-row"]
 };
 
+function getOperationGuideTargets(activity) {
+  if (activity !== "symmetryLab") {
+    return (operationGuideTargets[activity] || []).map((target, index) => [`${activity}-${index + 1}`, target]);
+  }
+  const mode = ["symmetryLab-1", "#controlArea .choice-row"];
+  const distance = ["symmetryLab-3", "#visualStage .symmetry-axis-label"];
+  return isSymmetryGridGuide()
+    ? [mode, ["symmetryLab-grid-2", ".symmetry-board"], distance]
+    : [
+      mode,
+      ["symmetryLab-stamp-picker", ".symmetry-palette"],
+      ["symmetryLab-stamp-board", "#symmetryCanvas"],
+      distance
+    ];
+}
+
 function getActivityGuideSteps(activity) {
-  return (operationGuideTargets[activity] || []).map((target, index) => {
-    const id = `${activity}-${index + 1}`;
+  const instructions = getGuideInstructions(activity);
+  return getOperationGuideTargets(activity).map(([id, target], index) => {
     return {
       id,
       target,
       content: Object.fromEntries(["ms", "zh", "en"].map(lang => [
         lang === "ms" ? "bm" : lang,
-        { title: ACTIVITIES[activity].label[lang], body: GUIDES[activity][index][lang] }
+        { title: ACTIVITIES[activity].label[lang], body: instructions[index][lang] }
       ])),
       narration: Object.fromEntries(["bm", "zh", "en"].map(lang => [
         lang,
@@ -357,10 +400,11 @@ function getActivityGuideSteps(activity) {
 }
 
 function refreshOperationGuideSteps() {
-  if (!operationGuide || configuredGuideActivity === state.activity) return;
+  const key = operationGuideKey();
+  if (!operationGuide || configuredGuideKey === key) return;
   operationGuide.close("activity-changed");
   operationGuide.configure({ steps: getActivityGuideSteps(state.activity) });
-  configuredGuideActivity = state.activity;
+  configuredGuideKey = key;
 }
 
 async function initOperationGuide() {
@@ -375,7 +419,13 @@ async function initOperationGuide() {
       dockOffset: { right: 16, bottom: 20, mobileRight: 10, mobileBottom: 20 },
       steps: getActivityGuideSteps(state.activity)
     });
-    configuredGuideActivity = state.activity;
+    operationGuide.addEventListener("guide-closed", event => {
+      if (event.detail.reason !== "escape") return;
+      if (document.activeElement === document.body || document.activeElement === operationGuide) {
+        operationGuide.shadowRoot?.querySelector(".actor-button")?.focus({ preventScroll: true });
+      }
+    });
+    configuredGuideKey = operationGuideKey();
   } catch (error) {
     console.warn("Shared components failed to initialize.", error);
   }
@@ -409,7 +459,7 @@ function setSummary(html, type = "neutral") {
 }
 
 function renderGuide() {
-  const steps = GUIDES[state.activity] || [];
+  const steps = getGuideInstructions(state.activity);
   els.guide.innerHTML = "<div class=\"tool-guide-title\">🖐 " + tr("howTo") + "</div><div class=\"tool-guide-steps\">" +
     steps.map((step, index) => "<div class=\"tool-guide-step\"><b>" + (index + 1) + "</b><span>" + loc(step) + "</span></div>").join("") +
     "</div>";
@@ -485,7 +535,8 @@ function refreshNavigation(options = {}) {
 function updateMeta() {
   const meta = ACTIVITIES[state.activity];
   els.scope.textContent = loc(meta.scope);
-  els.tip.textContent = loc(meta.tip);
+  const tip = state.activity === "symmetryLab" ? meta.tip[state.tool.mode || "stamps"] : meta.tip;
+  els.tip.textContent = loc(tip);
   els.title.textContent = loc(meta.label);
   els.badge.textContent = configuredGrade
     ? fixedGradeName()
@@ -1390,7 +1441,7 @@ function showSymmetryRevealCelebration() {
     title: loc(ml("Pasangan cermin muncul!", "镜像配对出现了！", "A mirror pair appeared!")),
     message: loc(ml("Kedua-duanya sama jarak dari paksi simetri.", "两者到对称轴的距离相等。", "Both are the same distance from the axis of symmetry.")),
     reviewText: loc(ml("Lihat semula", "再看一次", "Look again")),
-    nextText: loc(ml("Bina lagi", "再建一个", "Build again")),
+    nextText: loc(ml("Kosongkan papan dan mula semula", "清空画板，重新开始", "Clear board and start again")),
     soundEnabled: state.sound,
     onReview: () => document.querySelector("#clearSymmetry")?.focus({ preventScroll: true }),
     onNext: () => {
@@ -1422,7 +1473,11 @@ function renderSymmetryLab() {
   els.controls.innerHTML = "<div class=\"choice-row\"><button type=\"button\" class=\"choice-chip" + (t.mode === "stamps" ? " active" : "") + "\" data-symmetry-mode=\"stamps\">★ " + loc(ml("Bentuk boleh seret", "可拖动图形", "Draggable shapes")) + "</button><button type=\"button\" class=\"choice-chip" + (t.mode === "grid" ? " active" : "") + "\" data-symmetry-mode=\"grid\">▦ " + loc(ml("Petak cermin", "方格镜像", "Mirror grid")) + "</button></div>" +
     (t.mode === "stamps" ? "<div class=\"choice-row symmetry-palette\">" + SYMMETRY_STAMPS.map(item => "<button type=\"button\" class=\"choice-chip" + (t.stamp === item.id ? " active" : "") + "\" data-stamp-type=\"" + item.id + "\">" + item.icon + " " + loc(item.label) + "</button>").join("") + "</div>" : "") +
     "<div class=\"board-actions\"><button id=\"clearSymmetry\" class=\"secondary-button compact\" type=\"button\">↻ " + tr("clear") + "</button>" + randomButton() + "</div>";
-  setSummary(t.mode === "stamps" ? loc(ml("Klik ruang kiri untuk menambah bentuk; seret bentuk hijau untuk melihat pasangan bergerak.", "点击左边加入图形；拖动绿色图形，观察紫色镜像同步移动。", "Click the left side to add a shape; drag a green shape and watch its purple mirror move.")) : loc(ml("Setiap petak di kiri mempunyai pasangan pada jarak yang sama di kanan.", "左边每个格子都在右边相同距离处有对应格子。", "Every cell on the left has a matching cell the same distance to the right.")));
+  setSummary(t.mode === "stamps" ? loc(ml("Klik ruang kiri untuk menambah bentuk; seret bentuk hijau untuk melihat pasangan bergerak.", "点击左边加入图形；拖动绿色图形，观察紫色镜像同步移动。", "Click the left side to add a shape; drag a green shape and watch its purple mirror move.")) : loc(ml(
+    "Isi satu petak di kiri. Petak pasangannya di kanan turut terisi. Kedua-dua petak sama jauh dari garis merah. Garis ini ialah paksi simetri.",
+    "点亮左边的一个格子，右边对应的格子也会亮起。两个亮起的格子离红线一样远。这条红线叫对称轴。",
+    "Fill a cell on the left. Its matching cell on the right fills too. Both filled cells are the same distance from the red line. This line is the axis of symmetry."
+  )));
   document.querySelectorAll("[data-symmetry-mode]").forEach(button => button.addEventListener("click", () => { t.mode = button.dataset.symmetryMode; renderTool(); }));
   document.querySelectorAll("[data-stamp-type]").forEach(button => button.addEventListener("click", () => { t.stamp = button.dataset.stampType; renderTool(); }));
   if (t.mode === "grid") document.querySelectorAll(".mirror-cell.left").forEach(button => button.addEventListener("click", () => {
@@ -1451,6 +1506,8 @@ function renderSymmetryLab() {
 
 function renderPatternLab() {
   const t = state.tool;
+  const canAdd = t.seed.length < 5;
+  const canRemove = t.seed.length > 1;
   const tokens = [];
   for (let repeat = 0; repeat < t.repeats; repeat++) {
     t.seed.forEach(id => {
@@ -1461,10 +1518,20 @@ function renderPatternLab() {
   }
   setChallenge(loc(ml("Bina unit corak yang berulang", "建立重复的规律单位", "Build a repeating pattern unit")), loc(ml("Garis memisahkan setiap ulangan unit.", "分隔线标示每次重复。", "Dividers mark each repeat of the unit.")));
   els.stage.innerHTML = "<div class=\"stage-stack\"><div class=\"pattern-strip\">" + tokens.join("") + "</div><div class=\"metric-row\">" + metric(loc(ml("Panjang unit", "单位长度", "Unit length")), t.seed.length) + metric(loc(ml("Ulangan", "重复次数", "Repeats")), t.repeats) + metric(loc(ml("Jumlah bentuk", "图形总数", "Total shapes")), t.seed.length * t.repeats) + "</div></div>";
-  els.controls.innerHTML = "<div class=\"choice-row\">" + PATTERN_TOKENS.map(token => "<button type=\"button\" class=\"choice-chip\" data-add-token=\"" + token.id + "\" style=\"background:" + token.color + "\">" + token.icon + "</button>").join("") + "<button type=\"button\" id=\"removeToken\" class=\"choice-chip\">−</button></div><div class=\"range-grid\" style=\"margin-top:10px\">" + rangeControl("patternRepeats", loc(ml("Bilangan ulangan", "重复次数", "Number of repeats")), 1, 6, 1, t.repeats) + "</div><div class=\"board-actions\">" + randomButton() + "</div>";
-  setSummary(loc(ml("Unit corak", "规律单位", "Pattern unit")) + ": <strong>" + t.seed.map(id => PATTERN_TOKENS.find(item => item.id === id).icon).join(" ") + "</strong>");
-  document.querySelectorAll("[data-add-token]").forEach(button => button.addEventListener("click", () => { if (t.seed.length < 5) t.seed.push(button.dataset.addToken); renderTool(); }));
-  document.querySelector("#removeToken").addEventListener("click", () => { if (t.seed.length > 1) t.seed.pop(); renderTool(); });
+  const removeLabel = loc(ml("Buang bentuk terakhir", "移除最后一个图形", "Remove last shape"));
+  const addButtons = PATTERN_TOKENS.map(token =>
+    `<button type="button" class="choice-chip" data-add-token="${token.id}" style="background:${token.color}" ${canAdd ? "" : "disabled"}><span aria-hidden="true">${token.icon}</span> ${loc(token.addLabel)}</button>`
+  ).join("");
+  els.controls.innerHTML = `<div class="choice-row">${addButtons}<button type="button" id="removeToken" class="choice-chip" ${canRemove ? "" : "disabled"}><span aria-hidden="true">−</span> ${removeLabel}</button></div>` +
+    "<div class=\"range-grid\" style=\"margin-top:10px\">" + rangeControl("patternRepeats", loc(ml("Bilangan ulangan", "重复次数", "Number of repeats")), 1, 6, 1, t.repeats) + "</div><div class=\"board-actions\">" + randomButton() + "</div>";
+  const limitHint = !canRemove
+    ? loc(ml("Unit corak mesti ada sekurang-kurangnya satu bentuk.", "每组至少要有一个图形。", "Keep at least one shape in the group."))
+    : !canAdd
+      ? loc(ml("Satu unit corak boleh ada sehingga lima bentuk.", "每组最多放五个图形。", "A group can have up to five shapes."))
+      : "";
+  setSummary(loc(ml("Unit corak", "规律单位", "Pattern unit")) + ": <strong>" + t.seed.map(id => PATTERN_TOKENS.find(item => item.id === id).icon).join(" ") + "</strong>" + (limitHint ? "<div>" + limitHint + "</div>" : ""));
+  document.querySelectorAll("[data-add-token]").forEach(button => button.addEventListener("click", () => { if (canAdd) t.seed.push(button.dataset.addToken); renderTool(); }));
+  document.querySelector("#removeToken").addEventListener("click", () => { if (canRemove) t.seed.pop(); renderTool(); });
   document.querySelector("#patternRepeats").addEventListener("input", event => { t.repeats = Number(event.target.value); renderTool(); });
   document.querySelector("#randomExample").addEventListener("click", randomizeCurrent);
 }
